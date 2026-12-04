@@ -1,8 +1,8 @@
-coverage==7.17.3
-hypothesis==6.170.15
+coverage==7.17.5
+hypothesis==6.170.22
 mypy==2.4.1
 pylint==4.1.4
 pytest-asyncio==1.5.0
 pytest==9.2.0
 ruff==0.17.6
-zizmor==1.32.0
+zizmor==1.33.1
