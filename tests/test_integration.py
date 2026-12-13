@@ -274,6 +274,52 @@ async def test_reconnect_attempts_are_spaced_out(
 
 
 @pytest.mark.asyncio
+async def test_light_command_on_a_reset_connection_reconnects_at_once(
+    bridge: FakeDeakoConnect,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Test a send that fails on a reset connection doesn't wait for a ping.
+
+    Home Assistant's order: connect, find devices, then a light command
+    that goes out after the bridge reset the connection but before the
+    read task has seen it. The connection must be replaced at once.
+    """
+    ping_s = 0.5
+    monkeypatch.setattr(_manager, "PING_WORKER_WAIT_S", ping_s)
+    monkeypatch.setattr(_manager, "RESPONSE_TIMEOUT_S", 0.05)
+    deako = Deako(bridge.get_address)
+    await deako.connect()
+    await deako.find_devices()
+    manager = deako.connection_manager
+    try:
+        # past the first ping, so the reconnect isn't held back for spacing
+        await asyncio.sleep(ping_s * 1.2)
+        dropped = manager.connection
+        loop = asyncio.get_running_loop()
+        bridge.reset_clients()
+        # abort() closes the bridge's socket in the next loop step; the
+        # command is sent in that step, before the loop polls the read.
+        await asyncio.sleep(0)
+        start = loop.time()
+        await deako.control_device("uuid-2", False)
+        await _wait_until(
+            lambda: (
+                manager.connection is not dropped
+                and manager.connection is not None
+                and manager.connection.is_connected()
+            )
+        )
+        elapsed = loop.time() - start
+    finally:
+        await deako.disconnect()
+
+    assert "Error sending data" in caplog.text
+    assert bridge.connections == 2
+    assert elapsed < ping_s / 2
+
+
+@pytest.mark.asyncio
 async def test_ping_keeps_the_connection(
     bridge: FakeDeakoConnect,
     monkeypatch: pytest.MonkeyPatch,

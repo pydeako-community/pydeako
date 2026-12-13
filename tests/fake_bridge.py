@@ -9,6 +9,8 @@ answered with PING.
 
 import asyncio
 import json
+import socket
+import struct
 from typing import Any
 
 CRLF = b"\r\n"
@@ -99,6 +101,18 @@ class FakeDeakoConnect:
         """Close every client connection, like a bridge reboot."""
         for writer in self.writers:
             writer.close()
+        self.writers.clear()
+
+    def reset_clients(self) -> None:
+        """Reset every client connection (RST, not FIN), like a crash."""
+        for writer in self.writers:
+            sock = writer.get_extra_info("socket")
+            sock.setsockopt(
+                socket.SOL_SOCKET,
+                socket.SO_LINGER,
+                struct.pack("ii", 1, 0),
+            )
+            writer.transport.abort()
         self.writers.clear()
 
     async def send_raw(self, data: bytes) -> None:
