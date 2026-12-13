@@ -78,6 +78,39 @@ async def test_send_data(
     )
 
 
+@pytest.mark.asyncio
+async def test_failed_send_closes_the_connection_while_a_read_waits() -> None:
+    """Test a failed send wakes the ping worker even if the read hasn't failed.
+
+    The read task only looks at the state after its read returns, so
+    marking the connection ERROR alone left the worker asleep until its
+    next ping, and light commands in that window were lost.
+    """
+    never: asyncio.Future[bytes] = asyncio.get_running_loop().create_future()
+
+    async def read_waits() -> bytes:
+        return await never
+
+    sock = Mock(spec=_SocketConnection)
+    sock.read_bytes = read_waits
+    sock.send_bytes = AsyncMock(side_effect=ConnectionResetError())
+    conn = _Connection("127.0.0.1:23", "dev", Mock())
+    conn.socket = sock
+    conn.state = ConnectionState.CONNECTED
+    conn.start()
+    (reader,) = conn.tasks
+    await asyncio.sleep(0)  # the read task is now waiting
+    try:
+        await conn.send_data("{}")
+
+        assert conn.closed_event.is_set()
+        await asyncio.wait({reader}, timeout=1)
+        assert reader.cancelled()
+        assert not conn.is_connected()
+    finally:
+        conn.close()
+
+
 @pytest.mark.parametrize("raise_read_error", [True, False])
 @patch("pydeako.deako.utils._connection.asyncio")
 @patch(

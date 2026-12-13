@@ -91,6 +91,9 @@ class _Connection:
         # pylint: disable-next=broad-exception-caught
         except Exception as exc:  # noqa: BLE001
             _LOGGER.error("Error sending data: %s", exc)
+            # The read task may still be waiting in sock_recv and only sees
+            # ERROR once it returns; closing wakes the ping worker now.
+            self.close()
             self.state = ConnectionState.ERROR
 
     async def read_socket(self) -> None:
